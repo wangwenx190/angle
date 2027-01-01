@@ -41,7 +41,7 @@
 #include "platform/PlatformMethods.h"
 #include "platform/autogen/FrontendFeatures_autogen.h"
 
-#include "compression_utils_portable.h"
+#include "common/gzip.h"
 
 namespace gl
 {
@@ -2395,7 +2395,7 @@ angle::Result Program::serialize(const Context *context)
 
         // Compress the serialized payload directly into |mBinary|.
         const uLong expectedCompressedSize =
-            zlib_internal::GzipExpectedCompressedSize(static_cast<uLong>(uncompressedSize));
+            angle::GzipBound(static_cast<uLong>(uncompressedSize));
         if (!mBinary.resize(kProgramBinaryHeaderSize + expectedCompressedSize))
         {
             WARN() << "Failed to allocate enough memory to compress the expected blob size. ("
@@ -2404,10 +2404,10 @@ angle::Result Program::serialize(const Context *context)
         }
 
         uLongf actualCompressedSize = expectedCompressedSize;
-        int zResult                 = zlib_internal::CompressHelper(
-            zlib_internal::GZIP, ANGLE_UNSAFE_BUFFERS(mBinary.data() + kProgramBinaryHeaderSize),
+        int zResult                 = angle::CompressGzip(
+            ANGLE_UNSAFE_BUFFERS(mBinary.data() + kProgramBinaryHeaderSize),
             &actualCompressedSize, uncompressedData, static_cast<uLong>(uncompressedSize),
-            Z_BEST_SPEED, nullptr, nullptr);
+            Z_BEST_SPEED);
 
         if (zResult != Z_OK)
         {

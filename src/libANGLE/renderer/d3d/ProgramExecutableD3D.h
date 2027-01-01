@@ -208,7 +208,13 @@ struct D3DImage
     GLint logicalImageUnit;
 };
 
-class ProgramExecutableD3D : public ProgramExecutableImpl
+// MS ABI member-pointer thunks hide the uniform setters' vtable uses from
+// Clang's whole-program virtual function elimination. Keep the table live.
+class
+#if defined(__clang__) && defined(_MSC_VER)
+    [[clang::lto_visibility_public]]
+#endif
+    ProgramExecutableD3D : public ProgramExecutableImpl
 {
   public:
     ProgramExecutableD3D(const gl::ProgramExecutable *executable);

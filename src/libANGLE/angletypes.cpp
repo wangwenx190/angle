@@ -27,8 +27,7 @@
 #    include <zstd.h>
 #endif
 
-#define USE_SYSTEM_ZLIB
-#include "compression_utils_portable.h"
+#include "common/gzip.h"
 
 namespace gl
 {
@@ -1215,8 +1214,10 @@ namespace angle
 {
 bool CompressBlob(const size_t cacheSize, const uint8_t *cacheData, MemoryBuffer *compressedData)
 {
+    if (cacheSize > std::numeric_limits<int>::max())
+        return false;
     uLong uncompressedSize       = static_cast<uLong>(cacheSize);
-    uLong expectedCompressedSize = zlib_internal::GzipExpectedCompressedSize(uncompressedSize);
+    uLong expectedCompressedSize = angle::GzipBound(uncompressedSize);
     uLong actualCompressedSize   = expectedCompressedSize;
 
     // Clear previous contents and reserve enough memory.
@@ -1226,8 +1227,8 @@ bool CompressBlob(const size_t cacheSize, const uint8_t *cacheData, MemoryBuffer
         return false;
     }
 
-    int zResult = zlib_internal::GzipCompressHelper(compressedData->data(), &actualCompressedSize,
-                                                    cacheData, uncompressedSize, nullptr, nullptr);
+    int zResult = CompressGzip(compressedData->data(), &actualCompressedSize,
+                                                    cacheData, uncompressedSize, Z_DEFAULT_COMPRESSION);
 
     if (zResult != Z_OK)
     {
@@ -1247,46 +1248,17 @@ bool DecompressBlob(const uint8_t *compressedData,
                     size_t maxUncompressedDataSize,
                     MemoryBuffer *uncompressedData)
 {
-    // Call zlib function to decompress.
-    uint32_t uncompressedSize =
-        zlib_internal::GetGzipUncompressedSize(compressedData, compressedSize);
-
-    if (uncompressedSize == 0)
-    {
-        WARN() << "Decompressed data size is zero. Wrong or corrupted data? (compressed size is: "
-               << compressedSize << ")";
+    if (compressedSize < 18)
         return false;
-    }
 
-    if (uncompressedSize > maxUncompressedDataSize)
-    {
-        WARN() << "Decompressed data size is larger than the maximum supported ("
-               << uncompressedSize << " vs " << maxUncompressedDataSize << ")";
-        return false;
-    }
-
-    // Clear previous contents and reserve enough memory.
-    if (!uncompressedData->clearAndReserve(uncompressedSize))
-    {
-        ERR() << "Failed to allocate memory for decompression";
-        return false;
-    }
-
-    uLong destLen = uncompressedSize;
-    int zResult   = zlib_internal::GzipUncompressHelper(
-        uncompressedData->data(), &destLen, compressedData, static_cast<uLong>(compressedSize));
-
-    if (zResult != Z_OK)
-    {
-        WARN() << "Failed to decompress data: " << zResult << "\n";
-        return false;
-    }
-
-    // Trim to actual size.
-    ASSERT(destLen <= uncompressedSize);
-    uncompressedData->setSize(destLen);
-
-    return true;
+    // ISIZE is the little-endian, uncompressed length in the gzip trailer.
+    const auto *tail = compressedData + compressedSize - 4;
+    const uint32_t size = uint32_t(tail[0]) | (uint32_t(tail[1]) << 8) |
+                          (uint32_t(tail[2]) << 16) | (uint32_t(tail[3]) << 24);
+    StreamingBlobDecompressor inflater;
+    return size && size <= maxUncompressedDataSize && inflater.init(size) &&
+           inflater.decompressChunk({compressedData, compressedSize}) &&
+           inflater.finish(uncompressedData) && uncompressedData->size() == size;
 }
 
 struct StreamingBlobDecompressor::State
@@ -1326,7 +1298,7 @@ bool StreamingBlobDecompressor::init(size_t maxUncompressedDataSize)
         return false;
     }
 
-    // Match zlib_internal::GzipUncompressHelper (MAX_WBITS + 16 selects gzip wrapper).
+    // MAX_WBITS + 16 selects the gzip wrapper.
     constexpr int kWindowBitsToGetGzipHeader = 16;
 
     state->stream.next_out  = state->outputBuffer.data();

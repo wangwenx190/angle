@@ -8,9 +8,8 @@
 //   layer to warm up the cache from disk.
 
 // Include zlib first, otherwise FAR gets defined elsewhere.
-#define USE_SYSTEM_ZLIB
 #include "common/unsafe_buffers.h"
-#include "compression_utils_portable.h"
+#include "common/gzip.h"
 
 #include "libANGLE/MemoryProgramCache.h"
 
